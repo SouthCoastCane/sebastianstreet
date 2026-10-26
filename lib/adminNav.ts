@@ -22,6 +22,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
   { href: "/admin/tips", label: "Tips", roles: ALL_FULL },
   { href: "/admin/costs", label: "Costs", roles: ALL_FULL },
   { href: "/admin/analytics", label: "Analytics", roles: ALL_FULL },
+  { href: "/admin/diagnostics", label: "Diagnostics", roles: ["owner", "manager", "host"] },
   { href: "/admin/settings", label: "Settings", roles: ALL_FULL },
   { href: "/admin/team", label: "Team", roles: ["owner"] },
   { href: "/admin/help", label: "Help", roles: ["owner", "manager", "host", "moderator"] },

@@ -2,6 +2,7 @@
 
 import { useEffect, useReducer, useRef, useState } from "react";
 import { broadcast } from "@/lib/broadcast";
+import { blog } from "@/lib/broadcastLog";
 import { getIdToken } from "@/lib/firebase";
 import SimulcastManager from "@/components/SimulcastManager";
 import LivePipModal from "@/components/LivePipModal";
@@ -590,6 +591,34 @@ export default function ControlRoom() {
 
   // Remember the (optional) Unlisted live link across refreshes during a show.
   useEffect(() => { try { const v = localStorage.getItem("ssyt-liveurl"); if (v) { setYtLiveUrl(v); setYtLiveDraft(v); } } catch {} }, []);
+
+  // Stream diagnostics: while live, flush the broadcast log to the server every
+  // 20s; on stop/crash do a final flush (capturing the crash) then archive it.
+  useEffect(() => {
+    if (!broadcast.live) return;
+    let stopped = false;
+    const flush = async () => {
+      const snap = blog.snapshot();
+      if (!snap.sessionId) return;
+      try {
+        const token = await getIdToken();
+        await fetch("/api/diag", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          body: JSON.stringify(snap),
+          keepalive: true,
+        });
+      } catch { /* offline/credentials - the local copy still survives */ }
+    };
+    flush();
+    const id = setInterval(flush, 20000);
+    return () => {
+      stopped = true;
+      clearInterval(id);
+      flush().finally(() => { if (blog.active()) blog.end(broadcast.error ? "error-or-crash" : "stopped"); });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [broadcast.live]);
 
   // Save the pasted link so the poller picks it up (and we can show it "took").
   function saveYtLink() {

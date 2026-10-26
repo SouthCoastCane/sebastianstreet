@@ -5,6 +5,7 @@
 
 import { getIdToken } from "./firebase";
 import { RealtimeSession, whipPublish } from "./realtimeClient";
+import { blog } from "./broadcastLog";
 
 const WS_BASE = process.env.NEXT_PUBLIC_CHAT_WS_URL || "";
 const ROOM = "main";
@@ -307,7 +308,7 @@ class StudioEngine {
       this.error = "";
       this.emit();
       return next;
-    } catch { this.error = "Camera/microphone access is required."; this.emit(); return null; }
+    } catch (e: any) { this.error = "Camera/microphone access is required."; blog.add("error", "camera-error", { message: String(e?.name || e?.message || e) }); this.emit(); return null; }
   }
 
   // Set the broadcast quality (program canvas resolution, 16:9). Best changed
@@ -320,6 +321,7 @@ class StudioEngine {
     [W, H] = dims;
     if (this.canvas) { this.canvas.width = W; this.canvas.height = H; }
     try { localStorage.setItem("ss-res", String(height)); } catch {}
+    blog.add("info", "resolution-change", { height, live: this.live });
     // Off air: re-request the camera so it captures natively at the new size
     // (a brief flicker is fine when not broadcasting). While live we skip this
     // to avoid any disruption - the canvas is simply drawn at the new size.
@@ -1820,6 +1822,7 @@ class StudioEngine {
   async goLive() {
     if (this.live || this.connecting) return;
     this.connecting = true; this.error = ""; this.emit();
+    blog.start({ quality: `${this.resHeight}p`, bitrateKbps: this.bitrateForRes(), guests: this.admitted.size });
     try {
       this.audioCtx?.resume().catch(() => {}); // keep the background clock alive
       this.startBackgroundClock();
@@ -1830,11 +1833,20 @@ class StudioEngine {
       this.audioDest!.stream.getAudioTracks().forEach((t) => out.addTrack(t));
       this.pc = await whipPublish(ingest.whipUrl, out, this.bitrateForRes());
       this.pc.onconnectionstatechange = () => {
-        if (this.pc && (this.pc.connectionState === "failed" || this.pc.connectionState === "disconnected")) { this.live = false; this.emit(); }
+        if (!this.pc) return;
+        const s = this.pc.connectionState;
+        blog.add(s === "failed" || s === "disconnected" ? "error" : "info", "whip-connection", { state: s });
+        if (s === "failed" || s === "disconnected") { this.live = false; this.emit(); }
       };
+      blog.attachPc(this.pc, "whip");
       this.live = true;
+      blog.add("info", "live", { at: "whip-published" });
       if (this.autoClearChat) this.clearChat(); // fresh chat for each new broadcast (host pref)
-    } catch (e: any) { this.error = e.message || "Could not go live."; this.pc?.close(); this.pc = null; }
+    } catch (e: any) {
+      this.error = e.message || "Could not go live.";
+      blog.add("error", "go-live-failed", { message: String(e?.message || e) });
+      this.pc?.close(); this.pc = null;
+    }
     finally { this.connecting = false; this.emit(); }
   }
 
@@ -1927,7 +1939,7 @@ class StudioEngine {
 
   unloadSound(id: string) { this.soundBuffers.delete(id); }
 
-  stop() { this.pc?.close(); this.pc = null; this.live = false; this.emit(); }
+  stop() { blog.add("info", "stop-called", {}); this.pc?.close(); this.pc = null; this.live = false; this.emit(); }
 }
 
 declare global {
