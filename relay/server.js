@@ -30,7 +30,9 @@ import { spawn } from "node:child_process";
 const OUT_W = Number(process.env.OUT_WIDTH || 1280);
 const OUT_H = Number(process.env.OUT_HEIGHT || 720);
 const OUT_FPS = Number(process.env.OUT_FPS || 30);
-const OUT_KBPS = Number(process.env.OUT_BITRATE_KBPS || 4500);
+// 720p default -> 3000k matches YouTube's recommendation (it flagged 4500k+
+// as "too high"). For 1080p set OUT_BITRATE_KBPS=6000 (and OUT_WIDTH/HEIGHT).
+const OUT_KBPS = Number(process.env.OUT_BITRATE_KBPS || 3000);
 const GOP = OUT_FPS * 2; // 2 seconds, as YouTube expects
 
 const PORT = Number(process.env.PORT || 8080);

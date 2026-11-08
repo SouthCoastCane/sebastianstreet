@@ -19,16 +19,14 @@ primary_region = "iad"
 [http_service]
   internal_port = 8080
   force_https = true
-  # Scale to zero: the machine sleeps when idle (cost ~= $0) and auto-starts on
-  # the /start call when you go live. The studio sends a heartbeat every 60s
-  # while broadcasting so it stays awake for the whole show, then sleeps again.
-  auto_stop_machines = "stop"
+  # Keep ONE machine always running. The relay forwards an OUTBOUND stream to
+  # YouTube - from Fly's proxy that looks like "no traffic", so scale-to-zero
+  # would suspend the machine mid-show (it did: streams died ~6 min in when the
+  # studio tab was backgrounded and its keep-alive poll got throttled). A live
+  # relay must not be suspended, so we never stop the last machine.
+  auto_stop_machines = "off"
   auto_start_machines = true
-  min_machines_running = 0
-  # The studio POSTs /api/simulcast/warm when the page mounts (wakes the machine
-  # and waits for MediaMTX), then polls /status every 5s for the whole broadcast,
-  # which keeps it awake. Without the warm call the first Go Live races the cold
-  # start and /start returns 503.
+  min_machines_running = 1
 
   [[http_service.checks]]
     interval = "30s"
