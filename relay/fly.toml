@@ -10,6 +10,12 @@ primary_region = "iad"
 
 [build]
 
+[env]
+  OUT_WIDTH = "1920"
+  OUT_HEIGHT = "1080"
+  OUT_FPS = "30"
+  OUT_BITRATE_KBPS = "6000"
+
 [http_service]
   internal_port = 8080
   force_https = true
@@ -38,5 +44,5 @@ primary_region = "iad"
   #   720p30 x2  -> performance-2x
   #   1080p30    -> performance-4x
   # Override the profile with OUT_WIDTH / OUT_HEIGHT / OUT_FPS / OUT_BITRATE_KBPS.
-  size = "performance-2x"
-  memory = "4096mb"
+  size = "performance-4x"
+  memory = "8192mb"
