@@ -59,10 +59,19 @@ export default function GuestJoinPage() {
   // Remote tiles start muted (so video always plays); a prominent button
   // unmutes + replays every remote tile on tap.
   const [soundOn, setSoundOn] = useState(false);
+  const soundOnRef = useRef(false);
   const remoteEls = useRef<Set<HTMLVideoElement>>(new Set());
+  function unmuteEl(v: HTMLVideoElement) {
+    v.muted = false;
+    // Re-attach the stream so mobile browsers pick up audio tracks that arrived
+    // AFTER the element mounted (the host's mic often connects a moment later).
+    try { const s = v.srcObject; v.srcObject = null; v.srcObject = s; } catch {}
+    v.play?.().catch(() => {});
+  }
   function enableSound() {
+    soundOnRef.current = true;
     setSoundOn(true);
-    remoteEls.current.forEach((v) => { v.muted = false; v.play?.().catch(() => {}); });
+    remoteEls.current.forEach(unmuteEl);
   }
 
   const localVideo = useRef<HTMLVideoElement | null>(null);
@@ -70,6 +79,8 @@ export default function GuestJoinPage() {
   const screenStream = useRef<MediaStream | null>(null);
   const remoteStreams = useRef<Map<string, MediaStream>>(new Map());
   const nameBySession = useRef<Map<string, string>>(new Map());
+  const expectVideo = useRef<Set<string>>(new Set()); // sids the roster says should have video
+  const repullTries = useRef<Map<string, number>>(new Map()); // cap self-heal re-pulls per sid
   const bg = useRef<GuestBackground | null>(null);
   const bgInput = useRef<HTMLInputElement | null>(null);
   const rtc = useRef<RealtimeSession | null>(null);
@@ -149,7 +160,9 @@ export default function GuestJoinPage() {
           // Pull EVERYONE else in the room (host + other guests) we don't have yet.
           (d.participants as Participant[]).forEach((p) => {
             const sid = p.sessionId;
-            if (!sid || sid === ownSid || subscribed.current.has(sid) || !rtc.current) return;
+            if (!sid || sid === ownSid) return;
+            if (p.hasVideo) expectVideo.current.add(sid); else expectVideo.current.delete(sid);
+            if (subscribed.current.has(sid) || !rtc.current) return;
             subscribed.current.add(sid);
             nameBySession.current.set(sid, p.name + (p.role === "host" ? " (host)" : ""));
             rtc.current.pull(sid, ["video", "audio"]).catch(() => subscribed.current.delete(sid));
@@ -190,6 +203,30 @@ export default function GuestJoinPage() {
     } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Self-heal the show feed: if someone who should have video (the host) isn't
+  // actually delivering frames - no video track, or a track that's "muted"
+  // (SFU sending nothing) - re-pull them. Fixes the black/silent host tile that
+  // happens when the first subscribe raced the host's publish.
+  useEffect(() => {
+    if (!joined) return;
+    const id = setInterval(() => {
+      const sess = rtc.current;
+      if (!sess) return;
+      for (const sid of expectVideo.current) {
+        if (sid === sess.sessionId) continue;
+        const ms = remoteStreams.current.get(sid);
+        const vt = ms?.getVideoTracks()[0];
+        const flowing = vt && vt.readyState === "live" && !vt.muted;
+        if (flowing) { repullTries.current.delete(sid); continue; }
+        const tries = repullTries.current.get(sid) || 0;
+        if (tries >= 4) continue; // give up after a few attempts (genuinely no video)
+        repullTries.current.set(sid, tries + 1);
+        sess.pull(sid, ["video", "audio"]).catch(() => {});
+      }
+    }, 6000);
+    return () => clearInterval(id);
+  }, [joined]);
 
   // (Re)attach the local preview whenever the joined view mounts or the guest
   // switches views (the <video> element remounts on a view change).
@@ -380,7 +417,7 @@ export default function GuestJoinPage() {
                     stream={remoteStreams.current.get(r.sid) as MediaStream}
                     label={r.name}
                     muted={!soundOn}
-                    onEl={(el) => { if (el) remoteEls.current.add(el); }}
+                    onEl={(el) => { if (el) { remoteEls.current.add(el); if (soundOnRef.current) unmuteEl(el); } }}
                   />
                 ))}
                 {selfTile}
