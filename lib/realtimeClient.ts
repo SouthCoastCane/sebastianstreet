@@ -34,6 +34,10 @@ function iceComplete(pc: RTCPeerConnection): Promise<void> {
 export class RealtimeSession {
   pc: RTCPeerConnection;
   sessionId = "";
+  // The senders for our own published tracks, so callers can swap the live
+  // camera/mic track later (survives the track going null, unlike a kind lookup).
+  videoSender: RTCRtpSender | null = null;
+  audioSender: RTCRtpSender | null = null;
   private midToSession = new Map<string, string>();
   // Serialize renegotiations: a single RTCPeerConnection can only run one
   // offer/answer exchange at a time. Concurrent pulls (e.g. a guest's video +
@@ -63,6 +67,11 @@ export class RealtimeSession {
       trackName: t.kind, // "audio" | "video"
       transceiver: this.pc.addTransceiver(t, { direction: "sendonly" }),
     }));
+    // Remember our own senders so the camera/mic track can be swapped later.
+    for (const e of entries) {
+      if (e.trackName === "video") this.videoSender = e.transceiver.sender;
+      if (e.trackName === "audio") this.audioSender = e.transceiver.sender;
+    }
 
     // 1) Create the session WITH an offer that carries the transceivers.
     await this.pc.setLocalDescription(await this.pc.createOffer());
@@ -111,6 +120,11 @@ export class RealtimeSession {
       });
     }
   }
+
+  // Swap the live track we're publishing to guests (null = send nothing, e.g.
+  // camera off). Works even after the previous track ended/was stopped.
+  async replaceVideo(track: MediaStreamTrack | null) { try { await this.videoSender?.replaceTrack(track); } catch {} }
+  async replaceAudio(track: MediaStreamTrack | null) { try { await this.audioSender?.replaceTrack(track); } catch {} }
 
   close() {
     try { this.pc.close(); } catch {}

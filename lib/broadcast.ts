@@ -359,6 +359,9 @@ class StudioEngine {
     if (!on) {
       this.hostStream?.getVideoTracks().forEach((t) => { t.stop(); this.hostStream?.removeTrack(t); });
       if (this.hostVideo) this.hostVideo.srcObject = this.hostStream;
+      // Tell guests the camera is off (otherwise the SFU keeps sending the now
+      // stopped track, which shows up on their side as a frozen/"muted" video).
+      this.replaceStudioTrack("video", null);
       return;
     }
     try {
@@ -368,9 +371,30 @@ class StudioEngine {
         this.hostStream.addTrack(track);
         this.readCamZoom(track);
         if (this.hostVideo) { this.hostVideo.srcObject = this.hostStream; this.hostVideo.play().catch(() => {}); }
+        // Re-send the live camera to guests over the SFU. Without this, toggling
+        // the camera left guests on the old (stopped) track = "video muted".
+        this.replaceStudioTrack("video", track);
       }
       this.error = ""; this.emit();
     } catch { this.error = "Camera access is required."; this.cameraOn = false; this.emit(); }
+  }
+
+  // Swap (or clear) the track the guest SFU is sending for a given kind. The
+  // guest-facing publish is separate from the YouTube/canvas path, so camera/mic
+  // changes must be mirrored here or guests get a stale/frozen ("muted") track.
+  private replaceStudioTrack(kind: "video" | "audio", track: MediaStreamTrack | null) {
+    if (!this.rtc) return;
+    if (kind === "video") this.rtc.replaceVideo(track);
+    else this.rtc.replaceAudio(track);
+  }
+
+  // Make sure the guest SFU is sending the CURRENT live camera/mic tracks. Called
+  // when guests are in the room so a guest who joined after a camera toggle still
+  // gets live video (otherwise their host tile shows "video muted").
+  private syncStudioTracks() {
+    if (!this.rtc || !this.hostStream) return;
+    this.rtc.replaceVideo(this.cameraOn ? this.hostStream.getVideoTracks()[0] || null : null);
+    this.rtc.replaceAudio(this.micOn ? this.hostStream.getAudioTracks()[0] || null : null);
   }
 
   // Turn the host microphone off (stops the device) or back on. Off = silence
@@ -381,6 +405,7 @@ class StudioEngine {
     if (!on) {
       try { this.hostAudioSrc?.disconnect(); } catch {}
       this.hostStream?.getAudioTracks().forEach((t) => { t.stop(); this.hostStream?.removeTrack(t); });
+      this.replaceStudioTrack("audio", null); // stop sending host mic to guests
       return;
     }
     try {
@@ -397,6 +422,7 @@ class StudioEngine {
           this.connectHostChain();
           this.attachAnalyser("host", this.hostAudioSrc);
         }
+        this.replaceStudioTrack("audio", track); // send the live mic to guests
       }
       this.error = ""; this.emit();
     } catch { this.error = "Microphone access is required."; this.micOn = false; this.emit(); }
@@ -1686,6 +1712,9 @@ class StudioEngine {
       let d: any; try { d = JSON.parse(e.data); } catch { return; }
       if (d.type === "studio" && d.action === "roster") {
         this.roster = d.participants.filter((p: Participant) => p.role === "guest");
+        // Re-send our current camera/mic to the SFU whenever guests are present,
+        // so anyone who joined after a camera toggle gets live video (not "muted").
+        if (this.roster.length) this.syncStudioTracks();
         const present = new Set(this.roster.map((g) => g.sessionId).filter(Boolean) as string[]);
         // Clean up anyone who was on the program but has since left the room.
         Array.from(this.admitted).forEach((sid) => { if (!present.has(sid)) this.removeGuest(sid); });
