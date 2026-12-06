@@ -204,27 +204,34 @@ export default function GuestJoinPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Self-heal the show feed: if someone who should have video (the host) isn't
-  // actually delivering frames - no video track, or a track that's "muted"
-  // (SFU sending nothing) - re-pull them. Fixes the black/silent host tile that
-  // happens when the first subscribe raced the host's publish.
+  // Self-heal the show feed + surface the exact track state. If someone who
+  // should have video (the host) isn't delivering live frames, re-pull them;
+  // and publish a plain-English status so the guest sees "reconnecting" and we
+  // can see WHY (no track / muted / ended) from a screenshot.
+  const [feedStatus, setFeedStatus] = useState("");
   useEffect(() => {
     if (!joined) return;
-    const id = setInterval(() => {
+    const tick = () => {
       const sess = rtc.current;
       if (!sess) return;
+      const notes: string[] = [];
       for (const sid of expectVideo.current) {
         if (sid === sess.sessionId) continue;
+        const name = nameBySession.current.get(sid) || "host";
         const ms = remoteStreams.current.get(sid);
         const vt = ms?.getVideoTracks()[0];
+        const at = ms?.getAudioTracks()[0];
+        const st = (t?: MediaStreamTrack) => (!t ? "none" : t.readyState !== "live" ? t.readyState : t.muted ? "muted" : "live");
         const flowing = vt && vt.readyState === "live" && !vt.muted;
         if (flowing) { repullTries.current.delete(sid); continue; }
+        notes.push(`${name}: video ${st(vt)} · audio ${st(at)}`);
         const tries = repullTries.current.get(sid) || 0;
-        if (tries >= 4) continue; // give up after a few attempts (genuinely no video)
-        repullTries.current.set(sid, tries + 1);
-        sess.pull(sid, ["video", "audio"]).catch(() => {});
+        if (tries < 8) { repullTries.current.set(sid, tries + 1); sess.pull(sid, ["video", "audio"]).catch(() => {}); }
       }
-    }, 6000);
+      setFeedStatus(notes.length ? `Reconnecting to the show… (${notes.join("; ")})` : "");
+    };
+    tick();
+    const id = setInterval(tick, 3000);
     return () => clearInterval(id);
   }, [joined]);
 
@@ -443,6 +450,7 @@ export default function GuestJoinPage() {
           </div>
 
           <p className="form-ok" style={{ marginTop: 16 }}>{status}</p>
+          {feedStatus && <p className="form-note" style={{ marginTop: 6, color: "var(--amber)" }}>{feedStatus}</p>}
 
           {hasCam && (
             <div className="panel" style={{ marginTop: 20 }}>
