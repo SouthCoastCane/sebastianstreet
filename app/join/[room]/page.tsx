@@ -98,7 +98,15 @@ export default function GuestJoinPage() {
 
     try {
       if (wantVideo || wantAudio) {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: wantVideo, audio: wantAudio });
+        // Cap the guest camera at 360p/24fps. Guests appear in small grid tiles,
+        // but an uncapped webcam sends 720p+; the host must DECODE every guest
+        // feed on top of compositing + encoding the 1080p program, so 4-5 full-res
+        // guests overwhelm the host's GPU/renderer and crash the broadcast. A low
+        // capture res cuts that decode load several-fold with no visible loss.
+        const video = wantVideo
+          ? { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24, max: 30 } }
+          : false;
+        const stream = await navigator.mediaDevices.getUserMedia({ video, audio: wantAudio });
         localStream.current = stream;
         setHasMic(stream.getAudioTracks().length > 0);
         setHasCam(stream.getVideoTracks().length > 0);

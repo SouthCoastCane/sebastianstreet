@@ -22,8 +22,11 @@ class BroadcastLog {
   private startedAt = 0;
   private statsTimer: ReturnType<typeof setInterval> | null = null;
   private pc: RTCPeerConnection | null = null;
+  private guestPc: RTCPeerConnection | null = null; // the guest-SFU pull connection
   private prevBytes = 0;
   private prevTs = 0;
+  private prevDecoded = 0;
+  private prevDecTs = 0;
   private boundGlobal = false;
 
   active(): boolean { return !!this.sessionId; }
@@ -70,6 +73,14 @@ class BroadcastLog {
     this.startStats();
   }
 
+  // Watch the guest-SFU connection too, so the report shows how many guest feeds
+  // the host is decoding and whether decode is dropping frames (the load that
+  // scales with headcount and overwhelms the host at 4-5 screens).
+  attachGuestPc(pc: RTCPeerConnection) {
+    this.guestPc = pc;
+    this.prevDecoded = 0; this.prevDecTs = 0;
+  }
+
   private startStats() {
     this.stopStats();
     this.statsTimer = setInterval(() => { this.sampleStats().catch(() => {}); }, 5000);
@@ -99,10 +110,33 @@ class BroadcastLog {
       }
       if (pair?.currentRoundTripTime != null) out.rttMs = Math.round(pair.currentRoundTripTime * 1000);
     } catch {}
+    // Incoming guest feeds: how many we're decoding, total decode fps, dropped
+    // frames (the overload signal), and the largest incoming resolution.
+    const gpc = this.guestPc;
+    if (gpc && gpc.connectionState !== "closed") {
+      try {
+        const gs = await gpc.getStats();
+        let screens = 0, framesDecoded = 0, dropped = 0, maxW = 0, maxH = 0;
+        gs.forEach((r: any) => {
+          if (r.type === "inbound-rtp" && r.kind === "video") {
+            screens++;
+            framesDecoded += r.framesDecoded || 0;
+            dropped += r.framesDropped || 0;
+            if (r.frameWidth) { maxW = Math.max(maxW, r.frameWidth); maxH = Math.max(maxH, r.frameHeight); }
+          }
+        });
+        out.screens = screens;
+        const nowG = Date.now();
+        if (this.prevDecTs && nowG > this.prevDecTs) out.decFps = Math.round(((framesDecoded - this.prevDecoded) * 1000) / (nowG - this.prevDecTs));
+        this.prevDecoded = framesDecoded; this.prevDecTs = nowG;
+        if (dropped) out.inDrop = dropped;
+        if (maxW) out.inRes = `${maxW}x${maxH}`;
+      } catch {}
+    }
     const mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
     if (mem) out.heapMB = Math.round(mem.usedJSHeapSize / 1048576);
     // Flag likely-bad conditions so they stand out in the report.
-    const bad = (out.limit && out.limit !== "none") || (typeof out.rttMs === "number" && out.rttMs > 600);
+    const bad = (out.limit && out.limit !== "none") || (typeof out.rttMs === "number" && out.rttMs > 600) || (typeof out.inDrop === "number" && out.inDrop > 60);
     this.add(bad ? "warn" : "info", "stats", out);
   }
 
@@ -110,6 +144,7 @@ class BroadcastLog {
     this.add("info", "session-end", { reason, durationSec: Math.round((Date.now() - this.startedAt) / 1000) });
     this.stopStats();
     this.pc = null;
+    this.guestPc = null;
     const session: DiagSession = { sessionId: this.sessionId, startedAt: this.startedAt, endedAt: Date.now(), reason, entries: this.entries.slice() };
     try {
       const hist: DiagSession[] = JSON.parse(localStorage.getItem(LS_HISTORY) || "[]");

@@ -1779,6 +1779,7 @@ class StudioEngine {
     if (g.hasVideo && !this.previewPulled.has(sessionId)) names.push("video");
     if (g.hasAudio) names.push("audio");
     if (names.length) this.rtc.pull(sessionId, names).catch(() => {});
+    blog.add("info", "guest-admit", { onAir: this.admitted.size });
     this.emit();
   }
 
@@ -1809,6 +1810,7 @@ class StudioEngine {
     if (an) { try { an.disconnect(); } catch {} this.analysers.delete(sessionId); }
     this.levels.delete(sessionId);
     if (this.activeKey === sessionId) this.activeKey = null;
+    blog.add("info", "guest-remove", { onAir: this.admitted.size });
     this.emit();
   }
 
@@ -1868,6 +1870,7 @@ class StudioEngine {
         if (s === "failed" || s === "disconnected") { this.live = false; this.emit(); }
       };
       blog.attachPc(this.pc, "whip");
+      if (this.rtc?.pc) blog.attachGuestPc(this.rtc.pc); // also sample incoming guest decode load
       this.live = true;
       blog.add("info", "live", { at: "whip-published" });
       if (this.autoClearChat) this.clearChat(); // fresh chat for each new broadcast (host pref)
