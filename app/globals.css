@@ -416,12 +416,23 @@ h2.big{font-size:clamp(30px,4.4vw,56px);line-height:.92}
   .green-head h1{font-size:clamp(26px,8vw,38px)}
   /* Let the stage grow to fit stacked tiles instead of clipping them in 16/9. */
   .green-stage{aspect-ratio:auto;height:auto;min-height:0;background:transparent;border:0;border-radius:0;overflow:visible}
-  .green-grid{position:static!important;inset:auto!important;padding:0!important;gap:10px;grid-template-columns:1fr!important}
+  /* Tile everyone in a grid (2-up in portrait, more in landscape) instead of a
+     tall single-column scroll. auto-fit adapts to the count and the rotation. */
+  .green-grid{position:static!important;inset:auto!important;padding:0!important;gap:10px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))!important}
+  .green-grid>:only-child{grid-column:1/-1}
   .green-tile{aspect-ratio:16/9}
   .green-host{position:static;width:100%;height:auto;aspect-ratio:16/9;border-radius:12px}
   .green-self{position:static;width:100%;max-width:none;aspect-ratio:16/9;margin-top:10px;box-shadow:none}
   .green-controls{position:static;transform:none;left:auto;bottom:auto;justify-content:center;flex-wrap:wrap;margin-top:12px}
   .green-ctrl{padding:11px 16px;font-size:14px}
+}
+/* Phone held sideways: shrink the heading and tighten the grid so the video
+   tiles use the wide screen and stay visible without a long scroll. */
+@media (max-width:950px) and (orientation:landscape){
+  .wrap{padding-top:16px!important}
+  .green-head{margin-bottom:8px}
+  .green-head h1{font-size:clamp(20px,5vw,30px)}
+  .green-grid{gap:8px}
 }
 /* Generic centered modal (e.g. the chat timeout duration picker) */
 .modal-backdrop{position:fixed;inset:0;z-index:100;background:rgba(5,4,4,.7);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:24px}

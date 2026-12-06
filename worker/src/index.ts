@@ -140,12 +140,16 @@ export class ChatRoom {
     this.broadcast(JSON.stringify(msg));
   }
 
-  async webSocketClose(): Promise<void> {
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    // Drop this socket's roster entry immediately. Covers abrupt disconnects
+    // (tab crash, network drop) where the client couldn't send a "leave".
+    try { ws.serializeAttachment(null); } catch {}
     this.broadcastCount();
     this.broadcastRoster();
   }
 
-  async webSocketError(): Promise<void> {
+  async webSocketError(ws: WebSocket): Promise<void> {
+    try { ws.serializeAttachment(null); } catch {}
     this.broadcastCount();
     this.broadcastRoster();
   }

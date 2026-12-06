@@ -187,7 +187,16 @@ export default function GuestJoinPage() {
   }
 
   useEffect(() => {
+    // Closing the tab or navigating away: announce the leave so we don't linger
+    // as a ghost in the roster. (On a refresh the next load re-joins from
+    // sessionStorage, so this is safe.)
+    const bye = () => {
+      try { ws.current?.send(JSON.stringify({ type: "studio", action: "leave" })); } catch {}
+      try { ws.current?.close(); } catch {}
+    };
+    window.addEventListener("pagehide", bye);
     return () => {
+      window.removeEventListener("pagehide", bye);
       ws.current?.close();
       rtc.current?.close();
       localStream.current?.getTracks().forEach((t) => t.stop());
@@ -248,6 +257,10 @@ export default function GuestJoinPage() {
   // Leave the show: tear down the connection and return to the join screen.
   function leave() {
     try { sessionStorage.removeItem("ssjoin-" + room); } catch {} // don't auto-rejoin after an intentional leave
+    // Tell the room we're leaving BEFORE closing, so the host/other guests drop
+    // us from the roster immediately instead of waiting on a disconnect that the
+    // hibernating Durable Object may not notice for a while (ghost participant).
+    try { ws.current?.send(JSON.stringify({ type: "studio", action: "leave" })); } catch {}
     try { ws.current?.close(); } catch {}
     try { rtc.current?.close(); } catch {}
     try { bg.current?.stop(); } catch {}
