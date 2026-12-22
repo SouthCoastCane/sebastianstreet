@@ -275,10 +275,7 @@ class StudioEngine {
         video: this.camId ? { deviceId: { exact: this.camId }, ...vres } : { ...vres },
         audio: this.micConstraints(),
       });
-      if (this.pc && this.live) {
-        const senders = this.pc.getSenders();
-        next.getAudioTracks().forEach((track) => { const s = senders.find((x) => x.track?.kind === "audio"); if (s) s.replaceTrack(track); });
-      }
+     
       // Also swap the tracks published to the guest-studio SFU, so guests always
       // see/hear the CURRENT camera+mic. Use the stored senders (not a by-kind
       // lookup): once the camera is toggled off the sender's track is null, so a
@@ -1692,50 +1689,51 @@ class StudioEngine {
       this.realtimeReady = Boolean(session.sessionId);
     } catch { this.rtc = null; this.realtimeReady = false; }
     this.emit();
-
-    // Signaling: announce host, receive roster, subscribe to guests.
+  
+   
+// Signaling: announce host, receive roster, subscribe to guests.
     if (!WS_BASE) return;
-    // Never stack a second host socket (defensive - the singleton persists).
-    try { this.ws?.close(); } catch { /* none */ }
-    const sock = new WebSocket(`${WS_BASE}/room/${SIGNAL_ROOM}/ws`);
-    this.ws = sock;
-    const me: Participant = { id: "host", name: this.hostName, role: "host", sessionId: this.rtc?.sessionId, hasVideo: true, hasAudio: true };
-    sock.onopen = () => sock.send(JSON.stringify({ type: "studio", action: "join", participant: me }));
-    // On reload/close, tell the room the host left so no stale "host" lingers
-    // (a ghost host session is one thing that makes a guest's video freeze).
+    const openSocket = () => {
+      try { this.ws?.close(); } catch { /* none */ }
+      const sock = new WebSocket(`${WS_BASE}/room/${SIGNAL_ROOM}/ws`);
+      this.ws = sock;
+      const me: Participant = { id: "host", name: this.hostName, role: "host", sessionId: this.rtc?.sessionId, hasVideo: true, hasAudio: true };
+      sock.onopen = () => sock.send(JSON.stringify({ type: "studio", action: "join", participant: me }));
+      sock.onclose = () => {
+        // Reconnect automatically if the Durable Object drops an idle socket
+        if (this.ws === sock) setTimeout(openSocket, 2000);
+      };
+      sock.onmessage = (e) => {
+        let d: any; try { d = JSON.parse(e.data); } catch { return; }
+        if (d.type === "studio" && d.action === "roster") {
+          this.roster = d.participants.filter((p: Participant) => p.role === "guest");
+          if (this.roster.length) this.syncStudioTracks();
+          const present = new Set(this.roster.map((g) => g.sessionId).filter(Boolean) as string[]);
+          Array.from(this.admitted).forEach((sid) => { if (!present.has(sid)) this.removeGuest(sid); });
+          this.roster.forEach((g) => {
+            const sid = g.sessionId;
+            if (sid && g.hasVideo && this.rtc && !this.previewPulled.has(sid) && !this.admitted.has(sid)) {
+              this.previewPulled.add(sid);
+              this.rtc.pull(sid, ["video"]).catch(() => this.previewPulled.delete(sid));
+            }
+          });
+          Array.from(this.previewPulled).forEach((sid) => {
+            if (!present.has(sid) && !this.admitted.has(sid)) { this.previewPulled.delete(sid); this.dropGuestVideo(sid); }
+          });
+          this.emit();
+        }
+      };
+    };
+    openSocket();
+
     if (typeof window !== "undefined") {
       window.addEventListener("pagehide", () => {
-        try { sock.send(JSON.stringify({ type: "studio", action: "leave" })); sock.close(); } catch { /* gone */ }
+        const sock = this.ws;
+        this.ws = null; // prevent auto-reconnect on intentional close/reload
+        try { sock?.send(JSON.stringify({ type: "studio", action: "leave" })); sock?.close(); } catch { /* gone */ }
       }, { once: true });
     }
-    sock.onmessage = (e) => {
-      let d: any; try { d = JSON.parse(e.data); } catch { return; }
-      if (d.type === "studio" && d.action === "roster") {
-        this.roster = d.participants.filter((p: Participant) => p.role === "guest");
-        // Re-send our current camera/mic to the SFU whenever guests are present,
-        // so anyone who joined after a camera toggle gets live video (not "muted").
-        if (this.roster.length) this.syncStudioTracks();
-        const present = new Set(this.roster.map((g) => g.sessionId).filter(Boolean) as string[]);
-        // Clean up anyone who was on the program but has since left the room.
-        Array.from(this.admitted).forEach((sid) => { if (!present.has(sid)) this.removeGuest(sid); });
-        // Safety preview: pull each waiting guest's VIDEO ONLY (no audio, so it
-        // never hits the broadcast) so the host can see them before admitting.
-        this.roster.forEach((g) => {
-          const sid = g.sessionId;
-          if (sid && g.hasVideo && this.rtc && !this.previewPulled.has(sid) && !this.admitted.has(sid)) {
-            this.previewPulled.add(sid);
-            this.rtc.pull(sid, ["video"]).catch(() => this.previewPulled.delete(sid));
-          }
-        });
-        // Drop preview state/video for guests who left before being admitted.
-        Array.from(this.previewPulled).forEach((sid) => {
-          if (!present.has(sid) && !this.admitted.has(sid)) { this.previewPulled.delete(sid); this.dropGuestVideo(sid); }
-        });
-        this.emit();
-      }
-    };
   }
-
   private onGuestTrack(sid: string, track: MediaStreamTrack) {
     if (track.kind === "video") {
       let v = this.guestVideos.get(sid);
@@ -1753,6 +1751,10 @@ class StudioEngine {
         sink.play().catch(() => {});
         this.guestAudioEls.set(sid, sink);
 
+        try { this.guestAudio.get(sid)?.disconnect(); } catch {}
+try { this.guestGain.get(sid)?.disconnect(); } catch {}
+this.audioCtx.resume().catch(() => {});
+        
         const src = this.audioCtx.createMediaStreamSource(new MediaStream([track]));
         const gain = this.audioCtx.createGain();
         gain.gain.value = this.mutedGuests.has(sid) ? 0 : (this.guestLevels.get(sid) ?? 1);
