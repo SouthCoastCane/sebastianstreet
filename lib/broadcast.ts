@@ -121,6 +121,7 @@ class StudioEngine {
   rundownEnabled = false;
   rundownTitle = "RUNDOWN";
   rundownShowTimer = true;
+  rundownWidthPct = 23; // % of program canvas width (15–40)
   rundownActive = 0;
   rundownItems: { title: string; image: string; seconds?: number }[] = [];
   private rundownImgs: (HTMLImageElement | null)[] = [];
@@ -1246,10 +1247,13 @@ class StudioEngine {
   setChromaColor(c: string) { this.chromaColor = c; this.emit(); }
 
   // ---- Rundown (PTI-style topic rail) ----
-  setRundown(cfg: Partial<{ enabled: boolean; title: string; showTimer: boolean; activeIndex: number; items: { title: string; image: string; seconds?: number }[] }>) {
+  setRundown(cfg: Partial<{ enabled: boolean; title: string; showTimer: boolean; widthPct: number; activeIndex: number; items: { title: string; image: string; seconds?: number }[] }>) {
     if (typeof cfg.enabled === "boolean") this.rundownEnabled = cfg.enabled;
     if (cfg.title !== undefined) this.rundownTitle = cfg.title;
     if (typeof cfg.showTimer === "boolean") this.rundownShowTimer = cfg.showTimer;
+    if (typeof cfg.widthPct === "number" && Number.isFinite(cfg.widthPct)) {
+      this.rundownWidthPct = Math.max(15, Math.min(40, cfg.widthPct));
+    }
     if (cfg.items !== undefined) {
       // Reuse already-decoded images when a topic's image is unchanged, so
       // editing a title doesn't reload every picture each keystroke.
@@ -1277,7 +1281,11 @@ class StudioEngine {
 
   private drawRundown(ctx: CanvasRenderingContext2D) {
     if (!this.rundownEnabled || this.rundownItems.length === 0) return;
-    const colW = 300, x0 = W - colW, pad = 18;
+    const pct = Math.max(15, Math.min(40, this.rundownWidthPct || 23));
+    const colW = Math.round((W * pct) / 100);
+    const scale = Math.max(0.7, Math.min(1.6, colW / 300));
+    const x0 = W - colW;
+    const pad = Math.round(18 * Math.max(0.75, Math.min(1.3, scale)));
     ctx.save();
     // Rail background.
     ctx.fillStyle = "rgba(10,9,8,.92)"; ctx.fillRect(x0, 0, colW, H);
@@ -1293,6 +1301,9 @@ class StudioEngine {
     } else {
       y = 8;
     }
+
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
 
     // Topic clock. If the active topic has a length, count DOWN from it and turn
     // red in the final 10s (and at 0). Otherwise count UP as "time on topic".
@@ -1315,29 +1326,28 @@ class StudioEngine {
       }
       const mm = Math.floor(secs / 60), ss = secs % 60;
       const clock = `${over ? "+" : ""}${mm}:${ss.toString().padStart(2, "0")}`;
-      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-      ctx.font = "400 46px Anton, sans-serif";
+      ctx.font = `400 ${Math.round(46 * scale)}px Anton, sans-serif`;
       // Red in the final 10s; stays red while running overtime (+m:ss).
       ctx.fillStyle = danger || over ? "#E8402A" : "#F3EFE7";
-      y += 52;
+      y += Math.round(52 * scale);
       ctx.fillText(clock, x0 + pad, y);
-      y += 10;
+      y += Math.round(10 * scale);
     } else {
       y += 8;
     }
 
     // Header label.
-    ctx.font = "400 26px Anton, sans-serif";
+    ctx.font = `400 ${Math.round(26 * scale)}px Anton, sans-serif`;
     ctx.fillStyle = this.brandAccent;
-    y += 30;
-    ctx.fillText((this.rundownTitle || "RUNDOWN").toUpperCase(), x0 + pad, y);
-    y += 14;
+    y += Math.round(30 * scale);
+    ctx.fillText(this.fitText(ctx, (this.rundownTitle || "RUNDOWN").toUpperCase(), colW - pad - pad), x0 + pad, y);
+    y += Math.round(14 * scale);
 
     // Topic list. The active row gets an accent highlight bar; the rest are
     // cream text. Rows are sized to fit the remaining rail height.
     const remaining = H - y - pad;
-    const rowH = Math.max(30, Math.min(46, Math.floor(remaining / this.rundownItems.length)));
-    const fs = Math.min(30, rowH - 8);
+    const rowH = Math.max(24, Math.min(Math.round(46 * scale), Math.floor(remaining / this.rundownItems.length)));
+    const fs = Math.max(12, Math.min(Math.round(30 * scale), rowH - 8));
     ctx.font = `400 ${fs}px Anton, sans-serif`;
     for (let i = 0; i < this.rundownItems.length; i++) {
       const rowY = y + i * rowH;
@@ -1351,7 +1361,7 @@ class StudioEngine {
       } else {
         ctx.fillStyle = "#F3EFE7";
       }
-      ctx.fillText(this.fitText(ctx, label, colW - pad - pad), x0 + pad, rowY + rowH - 10);
+      ctx.fillText(this.fitText(ctx, label, colW - pad - pad), x0 + pad, rowY + rowH - Math.round(rowH * 0.22));
     }
     ctx.restore();
     ctx.textAlign = "left"; ctx.textBaseline = "middle";
