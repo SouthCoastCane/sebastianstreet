@@ -122,6 +122,7 @@ class StudioEngine {
   rundownTitle = "RUNDOWN";
   rundownShowTimer = true;
   rundownWidthPct = 23; // % of program canvas width (15–40)
+  rundownFontPct = 100; // % font scale (70–150)
   rundownActive = 0;
   rundownItems: { title: string; image: string; seconds?: number }[] = [];
   private rundownImgs: (HTMLImageElement | null)[] = [];
@@ -1246,13 +1247,16 @@ class StudioEngine {
   setSceneMode(m: "none" | "chroma" | "ml") { this.sceneMode = m; this.emit(); }
   setChromaColor(c: string) { this.chromaColor = c; this.emit(); }
 
-  // ---- Rundown (PTI-style topic rail) ----
-  setRundown(cfg: Partial<{ enabled: boolean; title: string; showTimer: boolean; widthPct: number; activeIndex: number; items: { title: string; image: string; seconds?: number }[] }>) {
+ // ---- Rundown (PTI-style topic rail) ----
+  setRundown(cfg: Partial<{ enabled: boolean; title: string; showTimer: boolean; widthPct: number; fontPct: number; activeIndex: number; items: { title: string; image: string; seconds?: number }[] }>) {
     if (typeof cfg.enabled === "boolean") this.rundownEnabled = cfg.enabled;
     if (cfg.title !== undefined) this.rundownTitle = cfg.title;
     if (typeof cfg.showTimer === "boolean") this.rundownShowTimer = cfg.showTimer;
     if (typeof cfg.widthPct === "number" && Number.isFinite(cfg.widthPct)) {
       this.rundownWidthPct = Math.max(15, Math.min(40, cfg.widthPct));
+    }
+    if (typeof cfg.fontPct === "number" && Number.isFinite(cfg.fontPct)) {
+      this.rundownFontPct = Math.max(70, Math.min(150, cfg.fontPct));
     }
     if (cfg.items !== undefined) {
       // Reuse already-decoded images when a topic's image is unchanged, so
@@ -1284,6 +1288,8 @@ class StudioEngine {
     const pct = Math.max(15, Math.min(40, this.rundownWidthPct || 23));
     const colW = Math.round((W * pct) / 100);
     const scale = Math.max(0.7, Math.min(1.6, colW / 300));
+    const fontMult = Math.max(70, Math.min(150, this.rundownFontPct || 100)) / 100;
+    const textScale = scale * fontMult;
     const x0 = W - colW;
     const pad = Math.round(18 * Math.max(0.75, Math.min(1.3, scale)));
     ctx.save();
@@ -1326,28 +1332,29 @@ class StudioEngine {
       }
       const mm = Math.floor(secs / 60), ss = secs % 60;
       const clock = `${over ? "+" : ""}${mm}:${ss.toString().padStart(2, "0")}`;
-      ctx.font = `400 ${Math.round(46 * scale)}px Anton, sans-serif`;
+      ctx.font = `400 ${Math.round(46 * textScale)}px Anton, sans-serif`;
       // Red in the final 10s; stays red while running overtime (+m:ss).
       ctx.fillStyle = danger || over ? "#E8402A" : "#F3EFE7";
-      y += Math.round(52 * scale);
+      y += Math.round(52 * textScale);
       ctx.fillText(clock, x0 + pad, y);
-      y += Math.round(10 * scale);
+      y += Math.round(10 * textScale);
     } else {
       y += 8;
     }
 
     // Header label.
-    ctx.font = `400 ${Math.round(26 * scale)}px Anton, sans-serif`;
+    ctx.font = `400 ${Math.round(26 * textScale)}px Anton, sans-serif`;
     ctx.fillStyle = this.brandAccent;
-    y += Math.round(30 * scale);
+    y += Math.round(30 * textScale);
     ctx.fillText(this.fitText(ctx, (this.rundownTitle || "RUNDOWN").toUpperCase(), colW - pad - pad), x0 + pad, y);
-    y += Math.round(14 * scale);
+    y += Math.round(14 * textScale);
 
     // Topic list. The active row gets an accent highlight bar; the rest are
     // cream text. Rows are sized to fit the remaining rail height.
-    const remaining = H - y - pad;
-    const rowH = Math.max(24, Math.min(Math.round(46 * scale), Math.floor(remaining / this.rundownItems.length)));
-    const fs = Math.max(12, Math.min(Math.round(30 * scale), rowH - 8));
+    const remaining = Math.max(0, H - y - pad);
+    const maxRowH = Math.max(20, Math.floor(remaining / this.rundownItems.length));
+    const rowH = Math.max(20, Math.min(Math.round(46 * textScale), maxRowH));
+    const fs = Math.max(10, Math.min(Math.round(30 * textScale), rowH - 8));
     ctx.font = `400 ${fs}px Anton, sans-serif`;
     for (let i = 0; i < this.rundownItems.length; i++) {
       const rowY = y + i * rowH;
