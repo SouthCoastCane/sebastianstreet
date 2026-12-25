@@ -27,7 +27,7 @@ type BumperCfg = { enabled: boolean; mode: "card" | "video"; headline: string; s
 type SoundPad = { id: string; label: string; url: string };
 type ScheduleItem = { when: string; title: string; note: string; startsAt?: number };
 type RundownItem = { title: string; image: string; seconds: number };
-type RundownCfg = { enabled: boolean; title: string; showTimer: boolean; widthPct: number; activeIndex: number; items: RundownItem[] };
+type RundownCfg = { enabled: boolean; title: string; showTimer: boolean; widthPct: number; fontPct: number; activeIndex: number; items: RundownItem[] };
 // Resize a picked image for a scene layer (cover fill or contain). Frame/logo
 // keep transparency (PNG); background uses WebP.
 function resizeScene(file: File, w: number, h: number, cover: boolean, png: boolean): Promise<string> {
@@ -119,7 +119,7 @@ export default function ControlRoom() {
   const [ytLinkMsg, setYtLinkMsg] = useState("");
   const [twitchChannel, setTwitchChannel] = useState("");
   const [activeCam, setActiveCam] = useState("");
-  const [rundown, setRundown] = useState<RundownCfg>({ enabled: false, title: "RUNDOWN", showTimer: true, widthPct: 23, activeIndex: 0, items: [] });
+  const [rundown, setRundown] = useState<RundownCfg>({ enabled: false, title: "RUNDOWN", showTimer: true, widthPct: 23, fontPct: 100, activeIndex: 0, items: [] });
   const [rundownMsg, setRundownMsg] = useState("");
   const [pip, setPip] = useState(false);
   const onSiteRef = useRef(0);
@@ -205,7 +205,7 @@ export default function ControlRoom() {
         if (d?.branding?.hostName) { broadcast.setHostName(d.branding.hostName); setHostNameState(d.branding.hostName); }
         if (d?.scene) { const sc = { tickerOn: false, tickerLabel: "", ticker: "", ...d.scene }; setScene(sc); broadcast.setScene(sc); }
         if (d?.bumper) { const bm = { enabled: false, mode: "card", headline: "Starting soon", subtext: "", background: "", videoUrl: "", startsAt: 0, ...d.bumper } as BumperCfg; setBumper(bm); broadcast.setBumper(bm); }
-        if (d?.rundown) { const rn = { enabled: false, title: "RUNDOWN", showTimer: true, widthPct: 23, activeIndex: 0, items: [], ...d.rundown } as RundownCfg; rn.widthPct = Math.max(15, Math.min(40, Number(rn.widthPct) || 23)); rn.items = (rn.items || []).map((it: any) => ({ title: it?.title ?? "", image: it?.image ?? "", seconds: Number(it?.seconds) || 0 })); setRundown(rn); broadcast.setRundown(rn); }
+      if (d?.rundown) { const rn = { enabled: false, title: "RUNDOWN", showTimer: true, widthPct: 23, fontPct: 100, activeIndex: 0, items: [], ...d.rundown } as RundownCfg; rn.widthPct = Math.max(15, Math.min(40, Number(rn.widthPct) || 23)); rn.fontPct = Math.max(70, Math.min(150, Number(rn.fontPct) || 100)); rn.items = (rn.items || []).map((it: any) => ({ title: it?.title ?? "", image: it?.image ?? "", seconds: Number(it?.seconds) || 0 })); setRundown(rn); broadcast.setRundown(rn); }
         if (Array.isArray(d?.schedule)) setSchedule(d.schedule);
         if (Array.isArray(d?.sounds)) {
           setSounds(d.sounds);
@@ -1170,6 +1170,25 @@ export default function ControlRoom() {
                 <span className="dest-meta" style={{ width: 38, textAlign: "right" }}>{rundown.widthPct}%</span>
                 {rundown.widthPct !== 23 && (
                   <button className="btn btn-ghost btn-xs" type="button" onClick={() => updateRundown({ widthPct: 23 })}>Reset</button>
+                )}
+              </div>
+             <div className="dest-row" style={{ alignItems: "center", gap: 12, marginBottom: 12 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="dest-name">Rundown font size</div>
+                  <div className="dest-meta">Scale the clock, header, and topic text</div>
+                </div>
+                <input
+                  type="range"
+                  min={70}
+                  max={150}
+                  step={5}
+                  value={rundown.fontPct}
+                  onChange={(e) => updateRundown({ fontPct: Number(e.target.value) })}
+                  style={{ width: 140 }}
+                />
+                <span className="dest-meta" style={{ width: 42, textAlign: "right" }}>{rundown.fontPct}%</span>
+                {rundown.fontPct !== 100 && (
+                  <button className="btn btn-ghost btn-xs" type="button" onClick={() => updateRundown({ fontPct: 100 })}>Reset</button>
                 )}
               </div>
               <div className="rundown-list">
