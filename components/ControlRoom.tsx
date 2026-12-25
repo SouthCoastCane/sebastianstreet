@@ -1153,7 +1153,25 @@ export default function ControlRoom() {
                   <label className="toggle" style={{ marginTop: 6 }}><input type="checkbox" checked={rundown.showTimer} onChange={(e) => updateRundown({ showTimer: e.target.checked })} /><span className="track" /></label>
                 </div>
               </div>
-
+<div className="dest-row" style={{ alignItems: "center", gap: 12, marginBottom: 12 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="dest-name">Rundown width</div>
+                  <div className="dest-meta">Resize how wide the rail appears on stream</div>
+                </div>
+                <input
+                  type="range"
+                  min={15}
+                  max={40}
+                  step={1}
+                  value={rundown.widthPct}
+                  onChange={(e) => updateRundown({ widthPct: Number(e.target.value) })}
+                  style={{ width: 140 }}
+                />
+                <span className="dest-meta" style={{ width: 38, textAlign: "right" }}>{rundown.widthPct}%</span>
+                {rundown.widthPct !== 23 && (
+                  <button className="btn btn-ghost btn-xs" type="button" onClick={() => updateRundown({ widthPct: 23 })}>Reset</button>
+                )}
+              </div>
               <div className="rundown-list">
                 {rundown.items.map((it, i) => (
                   <div key={i} className={`rundown-row${i === rundown.activeIndex ? " active" : ""}`}>
