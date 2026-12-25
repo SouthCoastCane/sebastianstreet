@@ -140,7 +140,7 @@ class StudioEngine {
   hostName = "Host";
   banner: Banner = null; pinned: Pinned = null;
   bannerStyle: "bar" | "rounded" | "pill" = "bar"; // lower-third name-tag shape
-  // Media: roll a video/music file into the live program with its own level.
+  // Media: roll video/music files into the live program with a queue and level control.
   private mediaEl: HTMLVideoElement | null = null;
   private mediaSrc: MediaElementAudioSourceNode | null = null;
   private mediaGain: GainNode | null = null;
@@ -148,6 +148,10 @@ class StudioEngine {
   mediaHasVideo = false;
   mediaName = "";
   mediaLevel = 1;
+  mediaQueue: { id: string; name: string; file: File }[] = [];
+  mediaActiveId: string | null = null;
+  private mediaLastId: string | null = null;
+  mediaAutoAdvance = false; // false = drop back to camera when a clip finishes
   // Scene transition: cross-fade from a snapshot of the previous look.
   transitionStyle: "cut" | "fade" = "fade";
   transMs = 380;
@@ -936,23 +940,89 @@ class StudioEngine {
   setBanner(title: string, subtitle: string) { this.banner = title.trim() ? { title, subtitle } : null; this.emit(); }
   setBannerStyle(s: "bar" | "rounded" | "pill") { this.bannerStyle = s; this.emit(); }
 
-  // ---- Media: play a video/music file live ----
-  // Plays a picked file into the program. A video fills the screen while it
-  // runs; an audio-only file mixes over the current camera. Audio goes to the
-  // broadcast (not the host's speakers) to avoid mic feedback - use the level
-  // slider and watch the Program preview.
-  playMedia(file: File) { this._startMedia(URL.createObjectURL(file), file.name); }
-  playMediaBlob(blob: Blob, name: string) { this._startMedia(URL.createObjectURL(blob), name); }
-  private _startMedia(url: string, name: string) {
+  // ---- Media: play a queue of video/music files live ----
+  // Files stay staged in mediaQueue. When a clip ends it drops back to the
+  // camera by default (unless mediaAutoAdvance is toggled on).
+  addMediaFiles(files: FileList | File[]) {
+    const added = Array.from(files).map((file) => ({
+      id: crypto.randomUUID(),
+      name: file.name,
+      file,
+    }));
+    if (!added.length) return;
+    this.mediaQueue = [...this.mediaQueue, ...added];
+    this.emit();
+  }
+
+  playQueuedMedia(id: string) {
+    const item = this.mediaQueue.find((m) => m.id === id);
+    if (!item) return;
+    this._startMedia(URL.createObjectURL(item.file), item.name, item.id);
+  }
+
+  playNextMedia() {
+    if (!this.mediaQueue.length) return;
+    const refId = this.mediaActiveId ?? this.mediaLastId;
+    const idx = refId ? this.mediaQueue.findIndex((m) => m.id === refId) : -1;
+    const next = idx >= 0 ? this.mediaQueue[idx + 1] : this.mediaQueue[0];
+    if (next) this.playQueuedMedia(next.id);
+    else this.stopMedia();
+  }
+
+  moveMediaItem(id: string, dir: -1 | 1) {
+    const idx = this.mediaQueue.findIndex((m) => m.id === id);
+    const nextIdx = idx + dir;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= this.mediaQueue.length) return;
+    const copy = [...this.mediaQueue];
+    [copy[idx], copy[nextIdx]] = [copy[nextIdx], copy[idx]];
+    this.mediaQueue = copy;
+    this.emit();
+  }
+
+  removeMediaItem(id: string) {
+    this.mediaQueue = this.mediaQueue.filter((m) => m.id !== id);
+    if (this.mediaLastId === id) this.mediaLastId = null;
+    if (this.mediaActiveId === id) this.stopMedia();
+    else this.emit();
+  }
+
+  clearMediaQueue() {
+    this.mediaQueue = [];
+    this.mediaLastId = null;
+    if (this.mediaActiveId) this.stopMedia();
+    else this.emit();
+  }
+
+  setMediaAutoAdvance(on: boolean) {
+    this.mediaAutoAdvance = on;
+    this.emit();
+  }
+
+  playMedia(file: File) { this._startMedia(URL.createObjectURL(file), file.name, null); }
+  playMediaBlob(blob: Blob, name: string) { this._startMedia(URL.createObjectURL(blob), name, null); }
+
+  private _startMedia(url: string, name: string, queueId: string | null = null) {
     this.stopMedia();
     if (!this.audioCtx || !this.audioDest) { try { URL.revokeObjectURL(url); } catch {} return; }
     const el = document.createElement("video");
     el.src = url; el.playsInline = true; el.muted = false;
     (el as any)._objUrl = url;
     el.onloadedmetadata = () => { this.mediaHasVideo = el.videoWidth > 0; this.emit(); };
-    el.onended = () => this.stopMedia();
+    el.onended = () => {
+      const finishedId = this.mediaActiveId;
+      if (this.mediaAutoAdvance && finishedId) {
+        const idx = this.mediaQueue.findIndex((m) => m.id === finishedId);
+        if (idx >= 0 && idx + 1 < this.mediaQueue.length) {
+          this.playQueuedMedia(this.mediaQueue[idx + 1].id);
+          return;
+        }
+      }
+      this.stopMedia(); // drop back to camera
+    };
     this.mediaEl = el;
     this.mediaName = name;
+    this.mediaActiveId = queueId;
+    if (queueId) this.mediaLastId = queueId;
     try {
       this.mediaSrc = this.audioCtx.createMediaElementSource(el);
       this.mediaGain = this.audioCtx.createGain();
@@ -966,7 +1036,9 @@ class StudioEngine {
     this.mediaPlaying = true;
     this.emit();
   }
+
   setMediaLevel(v: number) { this.mediaLevel = v; if (this.mediaGain) this.mediaGain.gain.value = v; this.emit(); }
+
   stopMedia() {
     if (this.mediaGain) { try { this.mediaGain.disconnect(); } catch {} this.mediaGain = null; }
     if (this.mediaSrc) { try { this.mediaSrc.disconnect(); } catch {} this.mediaSrc = null; }
@@ -976,9 +1048,9 @@ class StudioEngine {
       this.mediaEl.src = ""; this.mediaEl = null;
     }
     this.mediaPlaying = false; this.mediaHasVideo = false; this.mediaName = "";
+    this.mediaActiveId = null;
     this.emit();
   }
-
   // ---- Instant replay (opt-in, isolated from the live WHIP publish) ----
   // Runs two MediaRecorders on a separate capture of the program canvas,
   // staggered by half the window, so at any moment one holds ~20-40s with a
