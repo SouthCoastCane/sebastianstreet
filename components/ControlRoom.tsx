@@ -340,10 +340,11 @@ export default function ControlRoom() {
     } catch { setRundownMsg("Could not save."); }
   }
 
-  // ---- Media: roll a video/music file live ----
+  // ---- Media: stage one or more video/music files into the queue ----
   function pickMedia(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0]; e.target.value = "";
-    if (f) { broadcast.playMedia(f); force(); }
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = "";
+    if (files.length) { broadcast.addMediaFiles(files); force(); }
   }
 
   // ---- Multi-camera: instant switch between video inputs (with a fade) ----
@@ -1255,24 +1256,84 @@ export default function ControlRoom() {
 
           {tab === "media" && (
             <div className="panel">
-              <input ref={mediaInput} type="file" accept="video/*,audio/*" hidden onChange={pickMedia} />
+              <input ref={mediaInput} type="file" accept="video/*,audio/*" multiple hidden onChange={pickMedia} />
               <h3>Media</h3>
-              <div className="panel-sub">Play a video or music file into your live broadcast. A video fills the screen while it plays; a music file plays over your current camera. Use the level slider to balance it against your mic.</div>
-              {!broadcast.mediaPlaying ? (
-                <button className="btn btn-primary btn-sm" type="button" onClick={() => mediaInput.current?.click()}>Choose file to play</button>
-              ) : (
-                <>
-                  <div className="dest-row">
-                    <div><div className="dest-name">Now playing</div><div className="dest-meta">{broadcast.mediaName}{broadcast.mediaHasVideo ? " - video" : " - audio"}</div></div>
-                    <button className="btn btn-ghost btn-sm" type="button" onClick={() => { broadcast.stopMedia(); force(); }}>Stop</button>
+              <div className="panel-sub">Stage videos or music tracks in a queue and roll them into your live broadcast whenever you&apos;re ready. Videos fill the screen; audio plays over your camera.</div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <button className="btn btn-primary btn-sm" type="button" onClick={() => mediaInput.current?.click()}>Add files to queue</button>
+                {broadcast.mediaQueue.length > 0 && (
+                  <>
+                    <button className="btn btn-ghost btn-sm" type="button" onClick={() => { broadcast.playNextMedia(); force(); }}>Play next</button>
+                    <button className="btn btn-ghost btn-sm" type="button" onClick={() => { broadcast.clearMediaQueue(); force(); }}>Clear queue</button>
+                  </>
+                )}
+              </div>
+
+              {broadcast.mediaPlaying && (
+                <div className="dest-row" style={{ marginTop: 12 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="dest-name">Now playing<span className="pill published" style={{ marginLeft: 8 }}>On air</span></div>
+                    <div className="dest-meta">{broadcast.mediaName}{broadcast.mediaHasVideo ? " - video" : " - audio"}</div>
                   </div>
-                  <div className="dest-row" style={{ marginTop: 6 }}>
-                    <div><div className="dest-name">Media level</div><div className="dest-meta">How loud the media is in the broadcast</div></div>
-                    <input type="range" min={0} max={1.5} step={0.05} value={broadcast.mediaLevel} onChange={(e) => { broadcast.setMediaLevel(Number(e.target.value)); force(); }} style={{ width: 150 }} />
-                  </div>
-                </>
+                  <button className="btn btn-ghost btn-sm" type="button" onClick={() => { broadcast.stopMedia(); force(); }}>Stop</button>
+                </div>
               )}
-              <p className="form-note" style={{ marginTop: 12 }}>You&apos;ll hear the media so you can follow along - use headphones so your mic doesn&apos;t pick it up. Playback starts right away; press Stop to return to the camera.</p>
+
+              {(broadcast.mediaPlaying || broadcast.mediaQueue.length > 0) && (
+                <div className="dest-row" style={{ marginTop: 6, alignItems: "center", gap: 12 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="dest-name">Media level</div>
+                    <div className="dest-meta">How loud media plays in the broadcast</div>
+                  </div>
+                  <input type="range" min={0} max={1.5} step={0.05} value={broadcast.mediaLevel} onChange={(e) => { broadcast.setMediaLevel(Number(e.target.value)); force(); }} style={{ width: 140 }} />
+                  <span className="dest-meta" style={{ width: 42, textAlign: "right" }}>{Math.round(broadcast.mediaLevel * 100)}%</span>
+                </div>
+              )}
+
+              <div className="dest-row" style={{ marginTop: 6, alignItems: "center" }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="dest-name">Auto-play next clip</div>
+                  <div className="dest-meta">Off = drop back to camera when each clip ends</div>
+                </div>
+                <label className="toggle">
+                  <input type="checkbox" checked={broadcast.mediaAutoAdvance} onChange={(e) => { broadcast.setMediaAutoAdvance(e.target.checked); force(); }} />
+                  <span className="track" />
+                </label>
+              </div>
+
+              <div style={{ marginTop: 12 }}>
+                <div className="panel-sub" style={{ marginBottom: 6 }}>Queue ({broadcast.mediaQueue.length})</div>
+                {broadcast.mediaQueue.length === 0 ? (
+                  <p className="muted" style={{ fontSize: "13px" }}>No files queued yet. Select one or more video/audio files above to stage them before you go live.</p>
+                ) : (
+                  broadcast.mediaQueue.map((item, i) => {
+                    const active = broadcast.mediaActiveId === item.id;
+                    return (
+                      <div className="dest-row" key={item.id} style={{ alignItems: "center", gap: 8 }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="dest-name" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {i + 1}. {item.name}
+                            {active && <span className="pill published" style={{ marginLeft: 8 }}>Live</span>}
+                          </div>
+                        </div>
+                        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                          {active ? (
+                            <button className="btn btn-ghost btn-xs" type="button" onClick={() => { broadcast.stopMedia(); force(); }}>Stop</button>
+                          ) : (
+                            <button className="btn btn-primary btn-xs" type="button" onClick={() => { broadcast.playQueuedMedia(item.id); force(); }}>Play</button>
+                          )}
+                          <button className="btn btn-ghost btn-xs" type="button" title="Move up" disabled={i === 0} onClick={() => { broadcast.moveMediaItem(item.id, -1); force(); }}>↑</button>
+                          <button className="btn btn-ghost btn-xs" type="button" title="Move down" disabled={i === broadcast.mediaQueue.length - 1} onClick={() => { broadcast.moveMediaItem(item.id, 1); force(); }}>↓</button>
+                          <button className="btn btn-ghost btn-xs" type="button" title="Remove" onClick={() => { broadcast.removeMediaItem(item.id); force(); }}>×</button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <p className="form-note" style={{ marginTop: 12 }}>You&apos;ll hear media in your monitor so you can follow along - use headphones so your mic doesn&apos;t pick it up. Clips drop back to your camera when finished unless Auto-play next is on.</p>
 
               <div style={{ marginTop: 20, borderTop: "1px solid var(--line)", paddingTop: 16 }}>
                 <h3 style={{ marginTop: 0 }}>Instant replay</h3>
