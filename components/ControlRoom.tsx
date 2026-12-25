@@ -315,6 +315,20 @@ export default function ControlRoom() {
       return next;
     });
   }
+  function moveRundownItem(i: number, dir: -1 | 1) {
+    setRundown((r) => {
+      const nextIdx = i + dir;
+      if (nextIdx < 0 || nextIdx >= r.items.length) return r;
+      const items = [...r.items];
+      [items[i], items[nextIdx]] = [items[nextIdx], items[i]];
+      let activeIndex = r.activeIndex;
+      if (activeIndex === i) activeIndex = nextIdx;
+      else if (activeIndex === nextIdx) activeIndex = i;
+      const next = { ...r, items, activeIndex };
+      broadcast.setRundown(next);
+      return next;
+    });
+  }
   function setRundownActive(i: number) {
     updateRundown({ activeIndex: i });
     broadcast.setRundownActive(i);
@@ -1157,10 +1171,12 @@ export default function ControlRoom() {
                           onBlur={(e) => updateRundownItem(i, { seconds: parseClock(e.target.value) })}
                         />
                       </div>
-                      <div className="rundown-btns">
+                     <div className="rundown-btns">
                         <button className="btn btn-ghost btn-sm" type="button" onClick={() => { rundownFileIdx.current = i; rundownInput.current?.click(); }}>{it.image ? "Change image" : "Add image"}</button>
                         {it.image && <button className="btn btn-ghost btn-sm" type="button" onClick={() => updateRundownItem(i, { image: "" })}>Clear</button>}
                         <button className={`btn btn-sm ${i === rundown.activeIndex ? "btn-primary" : "btn-ghost"}`} type="button" onClick={() => setRundownActive(i)}>{i === rundown.activeIndex ? "Live" : "Set live"}</button>
+                        <button className="btn btn-ghost btn-sm" type="button" title="Move up" disabled={i === 0} onClick={() => moveRundownItem(i, -1)}>↑</button>
+                        <button className="btn btn-ghost btn-sm" type="button" title="Move down" disabled={i === rundown.items.length - 1} onClick={() => moveRundownItem(i, 1)}>↓</button>
                         <button className="btn btn-ghost btn-sm" type="button" onClick={() => removeRundownItem(i)}>Remove</button>
                       </div>
                     </div>
